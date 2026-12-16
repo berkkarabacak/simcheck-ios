@@ -218,6 +218,8 @@ def exercise(cfg, device, bid, proc):
     # Keep simctl's booted phone. A GUI restart loses the running app and costs a second cold boot.
     if os.getenv('RUNNER_ENVIRONMENT')=='github-hosted':
         caps['appium:isHeadless']=True
+        caps['appium:usePreinstalledWDA']=True
+        caps['appium:prebuiltWDAPath']=os.environ['SIMCHECK_WDA']
     path = '/session/'+wd('/session',{'capabilities':{'alwaysMatch':caps}},timeout=320)['sessionId']
     try:
         mark('first screen')

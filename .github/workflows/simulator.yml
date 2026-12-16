@@ -49,6 +49,17 @@ jobs:
           npm install --global appium@4.1.0 --no-audit --no-fund
           appium driver install xcuitest@13.10.1
           cd "$RUNNER_TEMP"
+          arch=$(uname -m)
+          case "$arch" in
+            arm64) sha=36acead63c9022f04e4052f7a9bbd04629455400cc3eeedc4dc7f0c71b503e7f ;;
+            x86_64) sha=e14fb7bb21d04541af4263ab30ddbc6383e6238b14ea2ceb372e77230e7151a8 ;;
+            *) exit 1 ;;
+          esac
+          curl -fsSL --retry 3 "https://github.com/appium/appium-ios/releases/download/appium-webdriveragent%4017.3.1/WebDriverAgentRunner-Build-Sim-$arch.zip" -o wda.zip
+          echo "$sha  wda.zip" | shasum -a 256 -c -
+          unzip -q wda.zip -d wda
+          test -d wda/WebDriverAgentRunner-Runner.app
+          echo "SIMCHECK_WDA=$RUNNER_TEMP/wda/WebDriverAgentRunner-Runner.app" >> "$GITHUB_ENV"
           curl -fsSL --retry 3 https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip -o maestro.zip
           echo '8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  maestro.zip' | shasum -a 256 -c -
           unzip -q maestro.zip
