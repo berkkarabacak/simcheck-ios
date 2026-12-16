@@ -210,13 +210,25 @@ def require_app(path,bid):
         raise RuntimeError('App did not stay in foreground')
 
 
-def exercise(cfg, device, bid, proc):
+def launch(device,bid):
+    try:
+        sim('launch',device,bid)
+        return True
+    except subprocess.TimeoutExpired:
+        # The installed bundle can still be launched through XCUITest on cold simulators.
+        print('simctl launch timeout, requesting XCUITest launch',file=sys.stderr)
+        return False
+
+
+def exercise(cfg, device, bid, proc, launched):
     mark('driver')
     wait_ready(proc)
     caps = {'platformName':'iOS','appium:automationName':'XCUITest','appium:udid':device,
             'appium:bundleId':bid,'appium:noReset':True,'appium:showXcodeLog':True,
             'appium:wdaLaunchTimeout':180000,'appium:wdaStartupRetries':1,
             'appium:waitForIdleTimeout':3}
+    if not launched:
+        caps['appium:forceAppLaunch']=True
     # Keep simctl's booted phone. A GUI restart loses the running app and costs a second cold boot.
     if os.getenv('RUNNER_ENVIRONMENT')=='github-hosted':
         caps['appium:isHeadless']=True
@@ -270,8 +282,8 @@ def main():
             raise RuntimeError('Simulator did not boot')
         mark('install')
         sim('install',device,str(app))
-        sim('launch',device,bid)
-        exercise(cfg,device,bid,proc)
+        launched=launch(device,bid)
+        exercise(cfg,device,bid,proc,launched)
         mark('verified')
         ok = True
     except Exception as error:

@@ -9,6 +9,13 @@ import simcheck as sc
 
 
 class Tests(unittest.TestCase):
+    def test_launch_fallback_only_on_timeout(self):
+        with patch.object(sc,'sim',side_effect=sc.subprocess.TimeoutExpired('simctl',165)):
+            self.assertFalse(sc.launch('device','org.example.sample'))
+        with patch.object(sc,'sim',side_effect=OSError()):
+            with self.assertRaises(OSError):
+                sc.launch('device','org.example.sample')
+
     def test_safe_area_host(self):
         with tempfile.TemporaryDirectory() as folder:
             p = Path(folder)/'AppDelegate.swift'
