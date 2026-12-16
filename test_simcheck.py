@@ -1,0 +1,46 @@
+import base64
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch, Mock
+
+import simcheck as sc
+
+
+class Tests(unittest.TestCase):
+    def test_label_selection(self):
+        body = '<app><node visible="false" label="Go"/><node visible="true" label="Go elsewhere"/><node visible="true" label="Go"/></app>'
+        with tempfile.TemporaryDirectory() as folder, patch.object(sc,'wd',return_value=body):
+            result=sc.wait_element('/session/demo','go',Path(folder)/'snapshot.xml')
+            self.assertEqual(result.get('label'),'Go')
+            self.assertEqual(result.get('visible'),'true')
+
+    def test_hosts_are_local(self):
+        server = sc.LocalServer(('127.0.0.1',0),sc.Mirror)
+        try:
+            self.assertEqual(server.server_name,'127.0.0.1')
+            self.assertGreater(server.server_port,0)
+        finally:
+            server.server_close()
+
+    def test_no_escape(self):
+        channel = Mock()
+        channel.get_input.return_value = dict(path='/',config={'appId':'org.example.sample'},
+                                              files={'../outside':base64.b64encode(b'x').decode()})
+        with tempfile.TemporaryDirectory() as folder, patch.object(sc,'LocalServer'):
+            start = os.getcwd()
+            os.chdir(folder)
+            try:
+                with self.assertRaisesRegex(ValueError,'asset name'):
+                    sc.prepare(channel)
+                self.assertFalse(Path('outside').exists())
+            finally:
+                os.chdir(start)
+
+    def test_runner_can_reuse_installed_phone(self):
+        data = b'{"runtimes":[{"isAvailable":true,"identifier":"example.iOS-26","version":"26.0"}],"devices":{"example.iOS-26":[{"name":"iPhone","udid":"sample","isAvailable":true}]}}'
+        with patch.object(sc,'sim',return_value=data), patch.dict(os.environ,GITHUB_ACTIONS='true',RUNNER_ENVIRONMENT='github-hosted'):
+            self.assertEqual(sc.create(),'sample')
+
+if __name__=='__main__': unittest.main()

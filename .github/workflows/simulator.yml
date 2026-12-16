@@ -6,17 +6,26 @@ on:
         description: Use the bundled example instead of the authenticated integration fixture
         type: boolean
         default: true
+      ios18:
+        description: Test against iOS 18 using Xcode 26.3 on macOS 15
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: simulator
+  group: simulator-${{ inputs.ios18 }}
   cancel-in-progress: false
 jobs:
   verify:
     if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/main' && github.event.repository.private == false
-    runs-on: macos-26
+    runs-on: ${{ inputs.ios18 && 'macos-15' || 'macos-26' }}
     timeout-minutes: 23
     steps:
+      - name: Select iOS 18 test environment
+        if: inputs.ios18
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
+          echo "SIMCHECK_IOS_MAJOR=18" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false

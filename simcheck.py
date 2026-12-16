@@ -152,7 +152,9 @@ def sim(*args):
 
 def create():
     data = json.loads(sim('list','-j'))
-    newest = max((r for r in data['runtimes'] if r.get('isAvailable') and '.iOS-' in r['identifier']),
+    major = os.getenv('SIMCHECK_IOS_MAJOR')
+    newest = max((r for r in data['runtimes'] if r.get('isAvailable') and '.iOS-' in r['identifier']
+                  and (not major or r['version'].split('.')[0] == major)),
                  key=lambda r:tuple(map(int,r['version'].split('.'))))
     if os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted':
         for m in data['devices'].get(newest['identifier'], []):
