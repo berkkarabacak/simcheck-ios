@@ -10,7 +10,7 @@ Use GitHub Actions → Simulator integration → Run workflow with the bundled e
 
 The hosted workflow downloads Appium's WebDriverAgent 17.3.1 simulator package for the runner architecture, checks its SHA-256 and launches it via the [preinstalled WDA option](https://appium.github.io/appium-xcuitest-driver/latest/guides/run-prebuilt-wda/). This avoids compiling a second Xcode project while the device is already running. Local runs retain the default XCUITest configuration. The foreground bundle must match the app before and after the interaction.
 
-The default target is the latest available iOS runtime on macOS 26. Select the iOS 18 option to exercise the older runtime on macOS 15. Select Intel to check the x86_64 build on macOS 26. The iOS 18 selection takes priority. Run the portable tests with `python -B -m unittest test_simcheck`.
+The default target is the latest available iOS runtime on macOS 26. Select the iOS 18 option to exercise the older runtime on macOS 15. Select Intel to check the x86_64 build on either version. Run the portable tests with `python -B -m unittest test_simcheck`.
 
 For a private compatibility test, uncheck the example and supply a short-lived mTLS client identity through the SIMCHECK_CHANNEL repository secret. Its value is base64-encoded JSON with host, port, ca (PEM root), and identity (client certificate and private key PEM). Never provide a production credential. Only use synthetic, reviewed fixtures.
 

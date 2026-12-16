@@ -148,7 +148,7 @@ def build():
 
 
 def sim(*args):
-    return call('xcrun','simctl',*args,timeout=165)
+    return call('xcrun','simctl',*args,timeout=360 if args[0]=='install' else 165)
 
 
 def create():
