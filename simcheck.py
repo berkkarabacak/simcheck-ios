@@ -9,6 +9,7 @@ from pathlib import Path
 import plistlib
 import re
 import ssl
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -53,7 +54,7 @@ def wd(path, body=None, method=None):
 class Channel:
     """An optional short-lived client identity for a private test origin."""
     def __init__(self, encoded):
-        cfg = json.loads(base64.b64decode(encoded, validate=True))
+        cfg = json.loads(base64.b64decode(encoded.strip(), validate=True))
         self.host, self.port = cfg['host'], int(cfg['port'])
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         self.ctx.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -79,6 +80,13 @@ class Channel:
         return json.loads(data)
 
 
+class LocalServer(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # Avoid reverse DNS delays on fresh macOS VMs.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
 class Mirror(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.path.startswith('/') or self.path.startswith('//'):
@@ -100,7 +108,7 @@ def prepare(channel):
                    path='/', label='Example store', button='Add item', expected='Selection saved',
                    files={'index.html':base64.b64encode((ROOT/'example/index.html').read_bytes()).decode()})
         handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT/'example'))
-    server = http.server.ThreadingHTTPServer(('127.0.0.1',19300), handler)
+    server = LocalServer(('127.0.0.1',19300), handler)
     server.channel = channel
     threading.Thread(target=server.serve_forever, daemon=True).start()
     config = cfg['config']
@@ -146,10 +154,15 @@ def create():
     data = json.loads(sim('list','-j'))
     newest = max((r for r in data['runtimes'] if r.get('isAvailable') and '.iOS-' in r['identifier']),
                  key=lambda r:tuple(map(int,r['version'].split('.'))))
+    if os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted':
+        for m in data['devices'].get(newest['identifier'], []):
+            if m.get('isAvailable') and m['name'].startswith('iPhone'):
+                print('iOS',newest['version'],m['name'],file=console,flush=True)
+                return m['udid']
     models = newest.get('supportedDeviceTypes') or data['devicetypes']
     model = next(m['identifier'] for m in models if m['name'].startswith('iPhone'))
     print('iOS',newest['version'],model,file=console,flush=True)
-    return sim('create','SimCheck',model,newest['identifier']).decode().strip()
+    return call('xcrun','simctl','create','SimCheck',model,newest['identifier'],timeout=240).decode().strip()
 
 
 def wait_element(path, label, output):
@@ -209,19 +222,22 @@ def exercise(cfg, device, bid):
 def main():
     token = os.environ.pop('SIMCHECK_CHANNEL','example')
     channel = None if token=='example' else Channel(token)
-    proc = device = None
+    proc = device = boot = None
     ok = False
     try:
         mark('fixture')
         cfg = prepare(channel)
+        device = create()
+        boot = subprocess.Popen(['xcrun','simctl','bootstatus',device,'-b'],
+                                stdout=open('boot.log','wb'),stderr=subprocess.STDOUT)
         mark('generate')
         app = build()
         bid = cfg['config']['appId']
         if plistlib.loads((app/'Info.plist').read_bytes())['CFBundleIdentifier'] != bid:
             raise ValueError('Build mismatch')
         mark('boot')
-        device = create()
-        sim('bootstatus',device,'-b')
+        if boot.wait(timeout=450) != 0:
+            raise RuntimeError('Simulator did not boot')
         mark('install')
         sim('install',device,str(app))
         sim('launch',device,bid)
@@ -230,23 +246,26 @@ def main():
         exercise(cfg,device,bid)
         mark('verified')
         ok = True
-    except Exception:
+    except Exception as error:
+        print('Stopped at',stage,type(error).__name__,file=console,flush=True)
         traceback.print_exc()
-        if device:
+        if device and stage in ('install','driver','first screen','interaction','maestro'):
             try: sim('io',device,'screenshot','failure.png')
             except Exception: pass
     finally:
+        if boot and boot.poll() is None: boot.terminate()
         if proc: proc.terminate()
         if device:
             try:
-                sim('shutdown',device)
-                sim('delete',device)
+                call('xcrun','simctl','shutdown',device,timeout=25)
+                if os.environ.get('RUNNER_ENVIRONMENT')!='github-hosted':
+                    call('xcrun','simctl','delete',device,timeout=20)
             except Exception: pass
         sys.stderr.flush()
         if channel:
             files = {}
             for name in ['first.png','next.png','failure.png','first.xml','next.xml','maestro.xml',
-                         'build.log','maestro.log','appium.log','private.log']:
+                         'build.log','boot.log','maestro.log','appium.log','private.log']:
                 f = Path(name)
                 if f.is_file():
                     raw = f.read_bytes()
