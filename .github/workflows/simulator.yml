@@ -1,0 +1,50 @@
+name: Simulator integration
+on:
+  workflow_dispatch:
+    inputs:
+      example:
+        description: Use the bundled example instead of the authenticated integration fixture
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: simulator
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Prepare simulator toolchain
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes available
+          java -version
+          npm install --global appium@4.1.0 --no-audit --no-fund
+          appium driver install xcuitest@13.10.1
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip -o maestro.zip
+          echo '8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  maestro.zip' | shasum -a 256 -c -
+          unzip -q maestro.zip
+          chmod +x maestro/bin/maestro
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Exercise Capacitor shell, Appium and Maestro
+        env:
+          SIMCHECK_CHANNEL: ${{ inputs.example && 'example' || secrets.SIMCHECK_CHANNEL }}
+          MAESTRO_CLI_NO_ANALYTICS: "true"
+          MAESTRO_CLI_NO_ANALYTICS_ENABLED: "true"
+          CAPACITOR_TELEMETRY_DISABLED: "1"
+        run: python simcheck.py

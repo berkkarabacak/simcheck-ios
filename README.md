@@ -1,0 +1,17 @@
+# SimCheck iOS
+
+A minimal Capacitor integration harness for iPhone Simulator on macOS. The sample verifies an accessible label, taps a control with Appium's XCUITest driver, checks the next screen, captures screenshots and starts a second check with Maestro.
+
+## Run
+
+Use GitHub Actions → Simulator integration → Run workflow with the bundled example checked. Only the repository owner can dispatch on main. The job uses a standard macOS runner and publishes no artifacts. No Apple signing identity is required. The local equivalent is `python3 simcheck.py` with Python 3.12, Xcode and an iOS Simulator runtime, Node 24, Appium with XCUITest, and Maestro on PATH. See the workflow for versions.
+
+## Integration fixture protocol
+
+For a private compatibility test, uncheck the example and supply a short-lived mTLS client identity through the SIMCHECK_CHANNEL repository secret. Its value is base64-encoded JSON with host, port, ca (PEM root), and identity (client certificate and private key PEM). Never provide a production credential. Only use synthetic, reviewed fixtures.
+
+- GET /input returns JSON with config (Capacitor appId and appName), files (simple asset filenames mapped to base64), path (an initial route), label (starting text), button (target label) and expected (result text).
+- GET /site plus a relative path serves the isolated example website to the simulator's loopback origin. Only GET is forwarded.
+- POST /result receives JSON containing run, ok, events and files (base64 evidence) and returns 201. The private endpoint controls evidence retention. Logs and screenshots can contain sensitive application data.
+
+The bundled example has no external endpoint. The harness does not check out private repositories or offer interactive access to the CI host. Each workflow tests a fresh build and disposes of its simulator.

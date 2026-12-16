@@ -1,0 +1,275 @@
+"""Build a Capacitor shell and exercise it in a clean iPhone simulator."""
+import base64
+import functools
+import http.client
+import http.server
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import urllib.request
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parent
+ORIGIN = 'http://127.0.0.1:19300'
+DRIVER = 'http://127.0.0.1:4723'
+stage = 'setup'
+events = []
+console = sys.stdout
+
+
+def mark(name):
+    global stage
+    stage = name
+    events.append(name)
+    print(name, file=console, flush=True)
+
+
+def call(*args, timeout=120):
+    return subprocess.run(args, stdout=subprocess.PIPE, stderr=sys.stderr,
+                          timeout=timeout, check=True).stdout
+
+
+def wd(path, body=None, method=None):
+    req = urllib.request.Request(DRIVER + path,
+        json.dumps(body).encode() if body is not None else None,
+        {'Content-Type': 'application/json'}, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=165) as r:
+            return json.load(r)['value']
+    except urllib.error.HTTPError as e:
+        print(e.read()[:6000], file=sys.stderr)
+        raise
+
+
+class Channel:
+    """An optional short-lived client identity for a private test origin."""
+    def __init__(self, encoded):
+        cfg = json.loads(base64.b64decode(encoded, validate=True))
+        self.host, self.port = cfg['host'], int(cfg['port'])
+        self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        self.ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        self.ctx.load_verify_locations(cadata=cfg['ca'])
+        with tempfile.NamedTemporaryFile('w') as f:
+            f.write(cfg['identity'])
+            f.flush()
+            self.ctx.load_cert_chain(f.name)
+
+    def request(self, path, body=None):
+        conn = http.client.HTTPSConnection(self.host, self.port, context=self.ctx, timeout=25)
+        try:
+            conn.request('GET' if body is None else 'POST', path, body)
+            r = conn.getresponse()
+            return r.status, r.getheader('Content-Type', 'application/octet-stream'), r.read()
+        finally:
+            conn.close()
+
+    def get_input(self):
+        status, _, data = self.request('/input')
+        if status != 200:
+            raise RuntimeError('Missing fixture')
+        return json.loads(data)
+
+
+class Mirror(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if not self.path.startswith('/') or self.path.startswith('//'):
+            return self.send_error(400)
+        status, content_type, body = self.server.channel.request('/site' + self.path)
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def prepare(channel):
+    if channel:
+        cfg = channel.get_input()
+        handler = Mirror
+    else:
+        cfg = dict(config={'appId':'org.simcheck.example','appName':'SimCheck','webDir':'www'},
+                   path='/', label='Example store', button='Add item', expected='Selection saved',
+                   files={'index.html':base64.b64encode((ROOT/'example/index.html').read_bytes()).decode()})
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT/'example'))
+    server = http.server.ThreadingHTTPServer(('127.0.0.1',19300), handler)
+    server.channel = channel
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    config = cfg['config']
+    if not re.fullmatch(r'[a-zA-Z][\w.-]+', config['appId']) or not cfg['path'].startswith('/'):
+        raise ValueError('Unexpected application configuration')
+    config['server'] = {'url':ORIGIN + cfg['path'], 'cleartext':True}
+    if 'offline.html' in cfg['files']:
+        config['server']['errorPath'] = 'offline.html'
+    config['webDir'] = 'www'
+    Path('www').mkdir()
+    for name, content in cfg['files'].items():
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*',name):
+            raise ValueError('Invalid asset name')
+        (Path('www')/name).write_bytes(base64.b64decode(content, validate=True))
+    Path('capacitor.config.json').write_text(json.dumps(config))
+    return cfg
+
+
+def build():
+    Path('package.json').write_text('{"name":"simcheck","version":"1.0.0","private":true}')
+    version = '8.6.2'
+    call('npm','install','--ignore-scripts','--no-audit','--no-fund',
+         *['@capacitor/'+name+'@'+version for name in ('core','cli','ios')])
+    call('node_modules/.bin/cap','add','ios','--packagemanager','SPM')
+    plist = Path('ios/App/App/Info.plist')
+    v = plistlib.loads(plist.read_bytes())
+    v['NSAppTransportSecurity'] = {'NSAllowsLocalNetworking':True}
+    plist.write_bytes(plistlib.dumps(v))
+    mark('compile')
+    with open('build.log','wb') as log:
+        subprocess.run(['xcodebuild','-project','ios/App/App.xcodeproj','-scheme','App',
+                        '-sdk','iphonesimulator','-destination','generic/platform=iOS Simulator',
+                        '-configuration','Debug','-derivedDataPath','DerivedData',
+                        'CODE_SIGNING_ALLOWED=NO','build'],stdout=log,stderr=log,check=True,timeout=420)
+    return Path('DerivedData/Build/Products/Debug-iphonesimulator/App.app').resolve()
+
+
+def sim(*args):
+    return call('xcrun','simctl',*args,timeout=165)
+
+
+def create():
+    data = json.loads(sim('list','-j'))
+    newest = max((r for r in data['runtimes'] if r.get('isAvailable') and '.iOS-' in r['identifier']),
+                 key=lambda r:tuple(map(int,r['version'].split('.'))))
+    models = newest.get('supportedDeviceTypes') or data['devicetypes']
+    model = next(m['identifier'] for m in models if m['name'].startswith('iPhone'))
+    print('iOS',newest['version'],model,file=console,flush=True)
+    return sim('create','SimCheck',model,newest['identifier']).decode().strip()
+
+
+def wait_element(path, label, output):
+    deadline = time.monotonic() + 65
+    while True:
+        source = wd(path+'/source')
+        Path(output).write_text(source)
+        matches = []
+        for node in ET.fromstring(source).iter():
+            if node.get('visible')!='true':
+                continue
+            for field in ('name','label','value'):
+                value = node.get(field,'')
+                if label.casefold() in value.casefold():
+                    matches.append((len(value),node))
+        if matches:
+            return min(matches,key=lambda item:item[0])[1]
+        if time.monotonic() > deadline:
+            raise RuntimeError('Element timeout')
+        time.sleep(1)
+
+
+def exercise(cfg, device, bid):
+    mark('driver')
+    for _ in range(40):
+        try:
+            wd('/status')
+            break
+        except OSError:
+            time.sleep(1)
+    caps = {'platformName':'iOS','appium:automationName':'XCUITest','appium:udid':device,
+            'appium:bundleId':bid,'appium:noReset':True,'appium:showXcodeLog':True,
+            'appium:wdaLaunchTimeout':100000}
+    path = '/session/'+wd('/session',{'capabilities':{'alwaysMatch':caps}})['sessionId']
+    try:
+        mark('first screen')
+        wait_element(path,cfg['label'],'first.xml')
+        sim('io',device,'screenshot','first.png')
+        mark('interaction')
+        at = wait_element(path,cfg['button'],'first.xml')
+        pos = {axis:float(at.get(axis)) + float(at.get(size))/2 for axis,size in [('x','width'),('y','height')]}
+        wd(path+'/execute/sync',{'script':'mobile: tap','args':[pos]})
+        wait_element(path,cfg['expected'],'next.xml')
+        sim('io',device,'screenshot','next.png')
+    finally:
+        wd(path,method='DELETE')
+    mark('maestro')
+    # JSON is valid YAML. Keep the test declarative without executing scripts from input.
+    flow = [{'launchApp':{'stopApp':True}}, {'extendedWaitUntil':{
+        'visible':'(?is).*'+re.escape(cfg['label'])+'.*','timeout':60000}}, {'scroll':{}}]
+    Path('flow.yaml').write_text('appId: '+bid+'\n---\n'+json.dumps(flow,ensure_ascii=False))
+    with open('maestro.log','wb') as out:
+        subprocess.run(['maestro','--device',device,'test','--format','junit','--output',
+                        'maestro.xml','flow.yaml'],stdout=out,stderr=out,check=True,timeout=180)
+
+
+def main():
+    token = os.environ.pop('SIMCHECK_CHANNEL','example')
+    channel = None if token=='example' else Channel(token)
+    proc = device = None
+    ok = False
+    try:
+        mark('fixture')
+        cfg = prepare(channel)
+        mark('generate')
+        app = build()
+        bid = cfg['config']['appId']
+        if plistlib.loads((app/'Info.plist').read_bytes())['CFBundleIdentifier'] != bid:
+            raise ValueError('Build mismatch')
+        mark('boot')
+        device = create()
+        sim('bootstatus',device,'-b')
+        mark('install')
+        sim('install',device,str(app))
+        sim('launch',device,bid)
+        proc = subprocess.Popen(['appium','--address','127.0.0.1','--port','4723'],
+                                stdout=open('appium.log','wb'),stderr=subprocess.STDOUT)
+        exercise(cfg,device,bid)
+        mark('verified')
+        ok = True
+    except Exception:
+        traceback.print_exc()
+        if device:
+            try: sim('io',device,'screenshot','failure.png')
+            except Exception: pass
+    finally:
+        if proc: proc.terminate()
+        if device:
+            try:
+                sim('shutdown',device)
+                sim('delete',device)
+            except Exception: pass
+        sys.stderr.flush()
+        if channel:
+            files = {}
+            for name in ['first.png','next.png','failure.png','first.xml','next.xml','maestro.xml',
+                         'build.log','maestro.log','appium.log','private.log']:
+                f = Path(name)
+                if f.is_file():
+                    raw = f.read_bytes()
+                    if name.endswith('.log'): raw=raw[-60000:]
+                    if len(raw)<=4000000: files[name]=base64.b64encode(raw).decode()
+            doc = {'ok':ok,'run':os.environ.get('GITHUB_RUN_ID','local'),'events':events,'files':files}
+            status,_,_ = channel.request('/result',json.dumps(doc).encode())
+            if status!=201: raise RuntimeError('No receipt')
+    return 0 if ok else 1
+
+
+if __name__=='__main__':
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        # Runner logs show only fixed stage names, never tool output, labels or screenshots.
+        with open('private.log','w',buffering=1) as log:
+            os.dup2(log.fileno(),2)
+            sys.stderr=log
+            sys.stdout=log
+            try: code=main()
+            except Exception:
+                traceback.print_exc()
+                code=2
+            if code and os.environ.get('SIMCHECK_EXAMPLE')=='1':
+                print('Check toolchain and simulator availability.',file=console)
+        sys.exit(code)
