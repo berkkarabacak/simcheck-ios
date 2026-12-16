@@ -9,6 +9,16 @@ import simcheck as sc
 
 
 class Tests(unittest.TestCase):
+    def test_safe_area_host(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)/'AppDelegate.swift'
+            p.write_text('// Override point for customization after application launch.')
+            sc.fit_webview(folder)
+            self.assertIn('host.view.safeAreaLayoutGuide',p.read_text())
+            self.assertEqual(p.read_text().count('.constraint(equalTo: guide.'),4)
+            with self.assertRaises(ValueError):
+                sc.fit_webview(folder)
+
     def test_reject_browser_handoff(self):
         with patch.object(sc,'wd',return_value={'bundleId':'com.apple.mobilesafari'}):
             with self.assertRaisesRegex(RuntimeError,'foreground'):

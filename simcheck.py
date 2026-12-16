@@ -18,6 +18,7 @@ import time
 import traceback
 import urllib.request
 import xml.etree.ElementTree as ET
+from fit_safe_area import fit_webview
 
 ROOT = Path(__file__).resolve().parent
 ORIGIN = 'http://127.0.0.1:19300'
@@ -135,6 +136,7 @@ def build():
          *['@capacitor/'+name+'@'+version for name in ('core','cli','ios')],timeout=360)
     call('node_modules/.bin/cap','add','ios','--packagemanager','SPM',timeout=180)
     plist = Path('ios/App/App/Info.plist')
+    fit_webview(plist.parent)
     v = plistlib.loads(plist.read_bytes())
     v['NSAppTransportSecurity'] = {'NSAllowsLocalNetworking':True}
     plist.write_bytes(plistlib.dumps(v))
