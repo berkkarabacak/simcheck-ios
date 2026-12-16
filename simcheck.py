@@ -39,12 +39,12 @@ def call(*args, timeout=120):
                           timeout=timeout, check=True).stdout
 
 
-def wd(path, body=None, method=None):
+def wd(path, body=None, method=None, timeout=165):
     req = urllib.request.Request(DRIVER + path,
         json.dumps(body).encode() if body is not None else None,
         {'Content-Type': 'application/json'}, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=165) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r)['value']
     except urllib.error.HTTPError as e:
         print(e.read()[:6000], file=sys.stderr)
@@ -187,18 +187,28 @@ def wait_element(path, label, output):
         time.sleep(1)
 
 
-def exercise(cfg, device, bid):
-    mark('driver')
-    for _ in range(40):
+def wait_ready(proc):
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError('Appium exited during startup')
         try:
-            wd('/status')
-            break
+            if wd('/status',timeout=5).get('ready'):
+                return
         except OSError:
-            time.sleep(1)
+            pass
+        time.sleep(1)
+    raise TimeoutError('Appium was not ready')
+
+
+def exercise(cfg, device, bid, proc):
+    mark('driver')
+    wait_ready(proc)
     caps = {'platformName':'iOS','appium:automationName':'XCUITest','appium:udid':device,
             'appium:bundleId':bid,'appium:noReset':True,'appium:showXcodeLog':True,
-            'appium:wdaLaunchTimeout':100000}
-    path = '/session/'+wd('/session',{'capabilities':{'alwaysMatch':caps}})['sessionId']
+            'appium:wdaLaunchTimeout':180000,'appium:wdaStartupRetries':1,
+            'appium:waitForIdleTimeout':3}
+    path = '/session/'+wd('/session',{'capabilities':{'alwaysMatch':caps}},timeout=320)['sessionId']
     try:
         mark('first screen')
         wait_element(path,cfg['label'],'first.xml')
@@ -218,7 +228,7 @@ def exercise(cfg, device, bid):
     Path('flow.yaml').write_text('appId: '+bid+'\n---\n'+json.dumps(flow,ensure_ascii=False))
     with open('maestro.log','wb') as out:
         subprocess.run(['maestro','--device',device,'test','--format','junit','--output',
-                        'maestro.xml','flow.yaml'],stdout=out,stderr=out,check=True,timeout=180)
+                        'maestro.xml','flow.yaml'],stdout=out,stderr=out,check=True,timeout=300)
 
 
 def main():
@@ -230,6 +240,8 @@ def main():
         mark('fixture')
         cfg = prepare(channel)
         mark('generate')
+        proc = subprocess.Popen(['appium','--address','127.0.0.1','--port','4723'],
+                                stdout=open('appium.log','wb'),stderr=subprocess.STDOUT)
         app = build()
         bid = cfg['config']['appId']
         if plistlib.loads((app/'Info.plist').read_bytes())['CFBundleIdentifier'] != bid:
@@ -243,9 +255,7 @@ def main():
         mark('install')
         sim('install',device,str(app))
         sim('launch',device,bid)
-        proc = subprocess.Popen(['appium','--address','127.0.0.1','--port','4723'],
-                                stdout=open('appium.log','wb'),stderr=subprocess.STDOUT)
-        exercise(cfg,device,bid)
+        exercise(cfg,device,bid,proc)
         mark('verified')
         ok = True
     except Exception as error:

@@ -9,6 +9,16 @@ import simcheck as sc
 
 
 class Tests(unittest.TestCase):
+    def test_driver_must_be_ready(self):
+        proc = Mock()
+        proc.poll.return_value = None
+        with patch.object(sc,'wd',side_effect=[OSError(), {'ready':False}, {'ready':True}]) as status, patch.object(sc.time,'sleep'):
+            sc.wait_ready(proc)
+        self.assertEqual(status.call_count,3)
+        proc.poll.return_value=1
+        with self.assertRaises(RuntimeError):
+            sc.wait_ready(proc)
+
     def test_label_selection(self):
         body = '<app><node visible="false" label="Go"/><node visible="true" label="Go elsewhere"/><node visible="true" label="Go"/></app>'
         with tempfile.TemporaryDirectory() as folder, patch.object(sc,'wd',return_value=body):
