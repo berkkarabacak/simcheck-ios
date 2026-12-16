@@ -130,9 +130,9 @@ def prepare(channel):
 def build():
     Path('package.json').write_text('{"name":"simcheck","version":"1.0.0","private":true}')
     version = '8.6.2'
-    call('npm','install','--ignore-scripts','--no-audit','--no-fund',
-         *['@capacitor/'+name+'@'+version for name in ('core','cli','ios')])
-    call('node_modules/.bin/cap','add','ios','--packagemanager','SPM')
+    call('npm','install','--prefer-offline','--ignore-scripts','--no-audit','--no-fund',
+         *['@capacitor/'+name+'@'+version for name in ('core','cli','ios')],timeout=360)
+    call('node_modules/.bin/cap','add','ios','--packagemanager','SPM',timeout=180)
     plist = Path('ios/App/App/Info.plist')
     v = plistlib.loads(plist.read_bytes())
     v['NSAppTransportSecurity'] = {'NSAllowsLocalNetworking':True}
@@ -229,15 +229,15 @@ def main():
     try:
         mark('fixture')
         cfg = prepare(channel)
-        device = create()
-        boot = subprocess.Popen(['xcrun','simctl','bootstatus',device,'-b'],
-                                stdout=open('boot.log','wb'),stderr=subprocess.STDOUT)
         mark('generate')
         app = build()
         bid = cfg['config']['appId']
         if plistlib.loads((app/'Info.plist').read_bytes())['CFBundleIdentifier'] != bid:
             raise ValueError('Build mismatch')
         mark('boot')
+        device = create()
+        boot = subprocess.Popen(['xcrun','simctl','bootstatus',device,'-b'],
+                                stdout=open('boot.log','wb'),stderr=subprocess.STDOUT)
         if boot.wait(timeout=450) != 0:
             raise RuntimeError('Simulator did not boot')
         mark('install')
