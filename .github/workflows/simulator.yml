@@ -10,15 +10,19 @@ on:
         description: Test against iOS 18 using Xcode 26.3 on macOS 15
         type: boolean
         default: false
+      intel:
+        description: Check the x86_64 simulator slice on a standard Intel Mac
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: simulator-${{ inputs.ios18 }}
+  group: simulator-${{ inputs.ios18 }}-${{ inputs.intel }}
   cancel-in-progress: false
 jobs:
   verify:
     if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/main' && github.event.repository.private == false
-    runs-on: ${{ inputs.ios18 && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ inputs.ios18 && 'macos-15' || inputs.intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 23
     steps:
       - name: Select iOS 18 test environment

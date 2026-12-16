@@ -8,6 +8,8 @@ Use GitHub Actions → Simulator integration → Run workflow with the bundled e
 
 ## Integration fixture protocol
 
+The default target is the latest available iOS runtime on macOS 26. Select the iOS 18 option to exercise the older runtime on macOS 15. Select Intel to check the x86_64 build on macOS 26. The iOS 18 selection takes priority. Run the portable tests with `python -B -m unittest test_simcheck`.
+
 For a private compatibility test, uncheck the example and supply a short-lived mTLS client identity through the SIMCHECK_CHANNEL repository secret. Its value is base64-encoded JSON with host, port, ca (PEM root), and identity (client certificate and private key PEM). Never provide a production credential. Only use synthetic, reviewed fixtures.
 
 - GET /input returns JSON with config (Capacitor appId and appName), files (simple asset filenames mapped to base64), path (an initial route), label (starting text), button (target label) and expected (result text).
