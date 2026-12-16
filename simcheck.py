@@ -210,6 +210,16 @@ def require_app(path,bid):
         raise RuntimeError('App did not stay in foreground')
 
 
+def first_screen(path,cfg,device,bid):
+    wait_element(path,cfg['label'],'first.xml')
+    # The heading can appear while the service list is still a placeholder.
+    at = wait_element(path,cfg['button'],'first.xml')
+    require_app(path,bid)
+    time.sleep(.8)
+    sim('io',device,'screenshot','first.png')
+    return at
+
+
 def launch(device,bid):
     try:
         sim('launch',device,bid)
@@ -237,15 +247,13 @@ def exercise(cfg, device, bid, proc, launched):
     path = '/session/'+wd('/session',{'capabilities':{'alwaysMatch':caps}},timeout=320)['sessionId']
     try:
         mark('first screen')
-        wait_element(path,cfg['label'],'first.xml')
-        require_app(path,bid)
-        sim('io',device,'screenshot','first.png')
+        at = first_screen(path,cfg,device,bid)
         mark('interaction')
-        at = wait_element(path,cfg['button'],'first.xml')
         pos = {axis:float(at.get(axis)) + float(at.get(size))/2 for axis,size in [('x','width'),('y','height')]}
         wd(path+'/execute/sync',{'script':'mobile: tap','args':[pos]})
         wait_element(path,cfg['expected'],'next.xml')
         require_app(path,bid)
+        time.sleep(.8)
         sim('io',device,'screenshot','next.png')
     finally:
         wd(path,method='DELETE')

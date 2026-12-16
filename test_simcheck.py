@@ -9,6 +9,13 @@ import simcheck as sc
 
 
 class Tests(unittest.TestCase):
+    def test_no_before_image_while_button_is_loading(self):
+        cfg={'label':'Shop','button':'Add'}
+        with patch.object(sc,'wait_element',side_effect=[object(),TimeoutError()]), patch.object(sc,'sim') as sim:
+            with self.assertRaises(TimeoutError):
+                sc.first_screen('/session/demo',cfg,'device','org.example.sample')
+            sim.assert_not_called()
+
     def test_launch_fallback_only_on_timeout(self):
         with patch.object(sc,'sim',side_effect=sc.subprocess.TimeoutExpired('simctl',165)):
             self.assertFalse(sc.launch('device','org.example.sample'))
