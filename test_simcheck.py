@@ -18,9 +18,10 @@ class Tests(unittest.TestCase):
 
     def test_safe_area_host(self):
         with tempfile.TemporaryDirectory() as folder:
-            p = Path(folder)/'AppDelegate.swift'
-            p.write_text('// Override point for customization after application launch.')
+            p = Path(folder)/'SceneDelegate.swift'
+            p.write_text('window?.rootViewController = CAPBridgeViewController()')
             sc.fit_webview(folder)
+            self.assertIn('window?.rootViewController = host',p.read_text())
             self.assertIn('host.view.safeAreaLayoutGuide',p.read_text())
             self.assertEqual(p.read_text().count('.constraint(equalTo: guide.'),4)
             with self.assertRaises(ValueError):

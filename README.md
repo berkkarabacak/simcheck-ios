@@ -8,7 +8,7 @@ Use GitHub Actions → Simulator integration → Run workflow with the bundled e
 
 ## Integration fixture protocol
 
-The generated iOS test host constrains the Capacitor view to UIKit's safe area on all four edges. This is intended for web content with fixed headers and controls. It changes only the generated AppDelegate. Check edge-to-edge designs against their own production wrapper separately.
+The generated iOS test host constrains the Capacitor view to UIKit's safe area on all four edges. This is intended for web content with fixed headers and controls. It changes only the generated SceneDelegate. Check edge-to-edge designs against their own production wrapper separately.
 
 The hosted workflow downloads Appium's WebDriverAgent 17.3.1 simulator package for the runner architecture, checks its SHA-256 and launches it via the [preinstalled WDA option](https://appium.github.io/appium-xcuitest-driver/latest/guides/run-prebuilt-wda/). This avoids compiling a second Xcode project while the device is already running. Local runs retain the default XCUITest configuration. The foreground bundle must match the app before and after the interaction.
 

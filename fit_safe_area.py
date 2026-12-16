@@ -3,16 +3,16 @@ from pathlib import Path
 
 
 def fit_webview(folder):
-    delegate = Path(folder) / 'AppDelegate.swift'
+    delegate = Path(folder) / 'SceneDelegate.swift'
     source = delegate.read_text(encoding='utf-8')
-    anchor = '// Override point for customization after application launch.'
+    anchor = 'window?.rootViewController = CAPBridgeViewController()'
     if source.count(anchor) != 1:
-        raise ValueError('Review the new iOS app delegate template')
+        raise ValueError('Review the new iOS scene delegate template')
     delegate.write_text(source.replace(anchor, """// Keep fixed web headers out of the status bar and camera cutout.
-        guard let window = self.window, let app = window.rootViewController else { return false }
+        let app = CAPBridgeViewController()
         let host = UIViewController()
         host.view.backgroundColor = .systemBackground
-        window.rootViewController = host
+        window?.rootViewController = host
         host.addChild(app)
         let content = app.view!
         content.translatesAutoresizingMaskIntoConstraints = false
