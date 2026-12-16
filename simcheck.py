@@ -215,6 +215,9 @@ def exercise(cfg, device, bid, proc):
             'appium:bundleId':bid,'appium:noReset':True,'appium:showXcodeLog':True,
             'appium:wdaLaunchTimeout':180000,'appium:wdaStartupRetries':1,
             'appium:waitForIdleTimeout':3}
+    # Keep simctl's booted phone. A GUI restart loses the running app and costs a second cold boot.
+    if os.getenv('RUNNER_ENVIRONMENT')=='github-hosted':
+        caps['appium:isHeadless']=True
     path = '/session/'+wd('/session',{'capabilities':{'alwaysMatch':caps}},timeout=320)['sessionId']
     try:
         mark('first screen')
