@@ -114,7 +114,8 @@ def prepare(channel):
     config = cfg['config']
     if not re.fullmatch(r'[a-zA-Z][\w.-]+', config['appId']) or not cfg['path'].startswith('/'):
         raise ValueError('Unexpected application configuration')
-    config['server'] = {'url':ORIGIN + cfg['path'], 'cleartext':True}
+    config['server'] = {'url':ORIGIN + cfg['path'], 'cleartext':True,
+                        'allowNavigation':['127.0.0.1']}
     if 'offline.html' in cfg['files']:
         config['server']['errorPath'] = 'offline.html'
     config['webDir'] = 'www'
@@ -201,6 +202,12 @@ def wait_ready(proc):
     raise TimeoutError('Appium was not ready')
 
 
+def require_app(path,bid):
+    info=wd(path+'/execute/sync',{'script':'mobile: activeAppInfo','args':[]})
+    if info.get('bundleId') != bid:
+        raise RuntimeError('App did not stay in foreground')
+
+
 def exercise(cfg, device, bid, proc):
     mark('driver')
     wait_ready(proc)
@@ -212,20 +219,22 @@ def exercise(cfg, device, bid, proc):
     try:
         mark('first screen')
         wait_element(path,cfg['label'],'first.xml')
+        require_app(path,bid)
         sim('io',device,'screenshot','first.png')
         mark('interaction')
         at = wait_element(path,cfg['button'],'first.xml')
         pos = {axis:float(at.get(axis)) + float(at.get(size))/2 for axis,size in [('x','width'),('y','height')]}
         wd(path+'/execute/sync',{'script':'mobile: tap','args':[pos]})
         wait_element(path,cfg['expected'],'next.xml')
+        require_app(path,bid)
         sim('io',device,'screenshot','next.png')
     finally:
         wd(path,method='DELETE')
     mark('maestro')
     # JSON is valid YAML. Keep the test declarative without executing scripts from input.
-    flow = [{'launchApp':{'stopApp':True}}, {'extendedWaitUntil':{
-        'visible':'(?is).*'+re.escape(cfg['label'])+'.*','timeout':60000}}, {'scroll':{}}]
-    Path('flow.yaml').write_text('appId: '+bid+'\n---\n'+json.dumps(flow,ensure_ascii=False))
+    label=json.dumps('(?is).*'+re.escape(cfg['label'])+'.*',ensure_ascii=False)
+    Path('flow.yaml').write_text('appId: '+bid+'\n---\n- launchApp:\n    stopApp: true\n'
+        '- extendedWaitUntil:\n    visible: '+label+'\n    timeout: 60000\n- scroll\n')
     with open('maestro.log','wb') as out:
         subprocess.run(['maestro','--device',device,'test','--format','junit','--output',
                         'maestro.xml','flow.yaml'],stdout=out,stderr=out,check=True,timeout=300)

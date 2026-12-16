@@ -9,6 +9,11 @@ import simcheck as sc
 
 
 class Tests(unittest.TestCase):
+    def test_reject_browser_handoff(self):
+        with patch.object(sc,'wd',return_value={'bundleId':'com.apple.mobilesafari'}):
+            with self.assertRaisesRegex(RuntimeError,'foreground'):
+                sc.require_app('/session/demo','org.example.sample')
+
     def test_driver_must_be_ready(self):
         proc = Mock()
         proc.poll.return_value = None
