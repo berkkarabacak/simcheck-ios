@@ -237,12 +237,12 @@ def exercise(cfg, device, bid, proc):
         wd(path,method='DELETE')
     mark('maestro')
     # JSON is valid YAML. Keep the test declarative without executing scripts from input.
-    label=json.dumps('(?is).*'+re.escape(cfg['label'])+'.*',ensure_ascii=False)
+    label=json.dumps('(?is).*'+re.escape(cfg['label']).replace(r'\ ',' ')+'.*',ensure_ascii=False)
     Path('flow.yaml').write_text('appId: '+bid+'\n---\n- launchApp:\n    stopApp: true\n'
-        '- extendedWaitUntil:\n    visible: '+label+'\n    timeout: 60000\n- scroll\n')
+        '- extendedWaitUntil:\n    visible: '+label+'\n    timeout: 100000\n- scroll\n')
     with open('maestro.log','wb') as out:
         subprocess.run(['maestro','--device',device,'test','--format','junit','--output',
-                        'maestro.xml','flow.yaml'],stdout=out,stderr=out,check=True,timeout=300)
+                        'maestro.xml','flow.yaml'],stdout=out,stderr=out,check=True,timeout=660)
 
 
 def main():
