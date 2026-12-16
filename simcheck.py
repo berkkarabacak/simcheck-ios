@@ -58,10 +58,10 @@ class Channel:
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         self.ctx.minimum_version = ssl.TLSVersion.TLSv1_3
         self.ctx.load_verify_locations(cadata=cfg['ca'])
-        with tempfile.NamedTemporaryFile('w') as f:
-            f.write(cfg['identity'])
-            f.flush()
-            self.ctx.load_cert_chain(f.name)
+        with tempfile.TemporaryDirectory() as directory:
+            identity = Path(directory)/'client.pem'
+            identity.write_text(cfg['identity'])
+            self.ctx.load_cert_chain(identity)
 
     def request(self, path, body=None):
         conn = http.client.HTTPSConnection(self.host, self.port, context=self.ctx, timeout=25)
