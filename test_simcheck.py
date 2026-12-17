@@ -1,4 +1,5 @@
 import base64
+import io
 import os
 from pathlib import Path
 import tempfile
@@ -9,6 +10,23 @@ import simcheck as sc
 
 
 class Tests(unittest.TestCase):
+    def test_retry_only_explicit_cold_start_failure(self):
+        caps = {'appium:usePreinstalledWDA':True}
+        err = sc.urllib.error.HTTPError(sc.DRIVER+'/session',500,'server error',{},
+            io.BytesIO(b'Failed to start the preinstalled WebDriverAgent in 240000 ms'))
+        response = io.BytesIO(b'{"value":{"sessionId":"abc"}}')
+        with patch.object(sc.urllib.request,'urlopen',side_effect=[err,response]) as call, \
+             patch.object(sc.time,'sleep'), patch.object(sc.sys,'stderr',io.StringIO()):
+            self.assertEqual(sc.new_session(caps),'abc')
+            self.assertEqual(call.call_count,2)
+        for error, expected in [(TimeoutError,1),(sc.AgentStartupTimeout,2)]:
+            with patch.object(sc,'wd',side_effect=error) as wd, patch.object(sc.time,'sleep'), \
+                 patch.object(sc.sys,'stderr',io.StringIO()), self.assertRaises(error):
+                try:
+                    sc.new_session(caps)
+                finally:
+                    self.assertEqual(wd.call_count,expected)
+
     def test_no_before_image_while_button_is_loading(self):
         cfg={'label':'Shop','button':'Add'}
         with patch.object(sc,'wait_element',side_effect=[object(),TimeoutError()]), patch.object(sc,'sim') as sim:

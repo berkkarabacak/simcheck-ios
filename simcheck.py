@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from fit_safe_area import fit_webview
@@ -40,6 +41,10 @@ def call(*args, timeout=120):
                           timeout=timeout, check=True).stdout
 
 
+class AgentStartupTimeout(Exception):
+    """The server rejected session creation before returning a session ID."""
+
+
 def wd(path, body=None, method=None, timeout=165):
     req = urllib.request.Request(DRIVER + path,
         json.dumps(body).encode() if body is not None else None,
@@ -48,8 +53,26 @@ def wd(path, body=None, method=None, timeout=165):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r)['value']
     except urllib.error.HTTPError as e:
-        print(e.read()[:6000], file=sys.stderr)
+        detail = e.read(6000)
+        print(detail, file=sys.stderr)
+        if (path == '/session' and e.code == 500 and
+                b'Failed to start the preinstalled WebDriverAgent in ' in detail):
+            raise AgentStartupTimeout() from e
         raise
+
+
+def new_session(caps):
+    payload = {'capabilities':{'alwaysMatch':caps}}
+    try:
+        return wd('/session',payload,timeout=380)['sessionId']
+    except AgentStartupTimeout:
+        # Only repeat an explicitly rejected cold start. A network timeout
+        # could leave a running session, so it must propagate to the caller.
+        if not caps.get('appium:usePreinstalledWDA'):
+            raise
+        print('Retrying preinstalled WebDriverAgent startup once',file=sys.stderr)
+        time.sleep(5)
+        return wd('/session',payload,timeout=380)['sessionId']
 
 
 class Channel:
@@ -243,8 +266,9 @@ def exercise(cfg, device, bid, proc, launched):
     if os.getenv('RUNNER_ENVIRONMENT')=='github-hosted':
         caps['appium:isHeadless']=True
         caps['appium:usePreinstalledWDA']=True
+        caps['appium:wdaLaunchTimeout']=240000
         caps['appium:prebuiltWDAPath']=os.environ['SIMCHECK_WDA']
-    path = '/session/'+wd('/session',{'capabilities':{'alwaysMatch':caps}},timeout=320)['sessionId']
+    path = '/session/'+new_session(caps)
     try:
         mark('first screen')
         at = first_screen(path,cfg,device,bid)
