@@ -193,20 +193,24 @@ def create():
     return call('xcrun','simctl','create','SimCheck',model,newest['identifier'],timeout=240).decode().strip()
 
 
-def wait_element(path, label, output):
+def wait_element(path, label, output, *, require_time_choice=False):
     deadline = time.monotonic() + 65
     while True:
         source = wd(path+'/source')
-        Path(output).write_text(source)
+        Path(output).write_text(source, encoding='utf-8')
         matches = []
+        ready = not require_time_choice
         for node in ET.fromstring(source).iter():
             if node.get('visible')!='true':
                 continue
+            if (node.tag == 'XCUIElementTypeSwitch' and node.get('enabled') == 'true'
+                    and re.search(r'(?:^|\s)(?:[01]\d|2[0-3]):[0-5]\d$', node.get('label',''))):
+                ready = True
             for field in ('name','label','value'):
                 value = node.get(field,'')
                 if label.casefold() in value.casefold():
                     matches.append((len(value),node))
-        if matches:
+        if matches and ready:
             return min(matches,key=lambda item:item[0])[1]
         if time.monotonic() > deadline:
             raise RuntimeError('Element timeout')
@@ -275,7 +279,8 @@ def exercise(cfg, device, bid, proc, launched):
         mark('interaction')
         pos = {axis:float(at.get(axis)) + float(at.get(size))/2 for axis,size in [('x','width'),('y','height')]}
         wd(path+'/execute/sync',{'script':'mobile: tap','args':[pos]})
-        wait_element(path,cfg['expected'],'next.xml')
+        wait_element(path,cfg['expected'],'next.xml',
+                     require_time_choice=cfg.get('requireTimeChoice') is True)
         require_app(path,bid)
         time.sleep(.8)
         sim('io',device,'screenshot','next.png')

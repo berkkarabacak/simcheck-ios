@@ -19,6 +19,7 @@ The default target is the latest available iOS runtime on macOS 26. Select the i
 For a private compatibility test, uncheck the example and supply a short-lived mTLS client identity through the SIMCHECK_CHANNEL repository secret. Its value is base64-encoded JSON with host, port, ca (PEM root), and identity (client certificate and private key PEM). Never provide a production credential. Only use synthetic, reviewed fixtures.
 
 - GET /input returns JSON with config (Capacitor appId and appName), files (simple asset filenames mapped to base64), path (an initial route), label (starting text), button (target label) and expected (result text).
+- Set the optional `requireTimeChoice` boolean for a time picker that loads asynchronously. The result tree must contain both the expected label and a visible, enabled switch whose label ends with a 24-hour time (HH:MM). The example does not require this check.
 - GET /site plus a relative path serves the isolated example website to the simulator's loopback origin. Only GET is forwarded.
 - POST /result receives JSON containing run, ok, events and files (base64 evidence) and returns 201. The private endpoint controls evidence retention. Logs and screenshots can contain sensitive application data.
 

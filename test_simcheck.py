@@ -10,6 +10,19 @@ import simcheck as sc
 
 
 class Tests(unittest.TestCase):
+    def test_wait_for_ready_control_in_same_tree_as_expected_label(self):
+        def tree(enabled,visible,heading='Next'):
+            return (f'<app><node visible="true" label="{heading}"/>'
+                    f'<XCUIElementTypeSwitch visible="{visible}" enabled="{enabled}" label="Today 10:30"/></app>')
+        ready = tree("true","true")
+        series = [tree("false","true"),tree("true","false"),tree("true","true","Other"),ready]
+        with tempfile.TemporaryDirectory() as folder, patch.object(sc,'wd',side_effect=series) as wd, \
+             patch.object(sc.time,'sleep'):
+            output = Path(folder)/'next.xml'
+            sc.wait_element('/session/demo','Next',output,require_time_choice=True)
+            self.assertEqual(wd.call_count,4)
+            self.assertEqual(output.read_text(),ready)
+
     def test_retry_only_explicit_cold_start_failure(self):
         caps = {'appium:usePreinstalledWDA':True}
         err = sc.urllib.error.HTTPError(sc.DRIVER+'/session',500,'server error',{},
