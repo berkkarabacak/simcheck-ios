@@ -32,6 +32,9 @@ class Tests(unittest.TestCase):
              patch.object(sc.time,'sleep'), patch.object(sc.sys,'stderr',io.StringIO()):
             self.assertEqual(sc.new_session(caps),'abc')
             self.assertEqual(call.call_count,2)
+            for attempt in call.call_args_list:
+                sent = sc.json.loads(attempt.args[0].data)['capabilities']['alwaysMatch']
+                self.assertEqual(sent['appium:newCommandTimeout'],240)
         for error, expected in [(TimeoutError,1),(sc.AgentStartupTimeout,2)]:
             with patch.object(sc,'wd',side_effect=error) as wd, patch.object(sc.time,'sleep'), \
                  patch.object(sc.sys,'stderr',io.StringIO()), self.assertRaises(error):

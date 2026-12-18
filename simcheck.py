@@ -62,7 +62,9 @@ def wd(path, body=None, method=None, timeout=165):
 
 
 def new_session(caps):
-    payload = {'capabilities':{'alwaysMatch':caps}}
+    # simctl screenshot uses a separate process and may spend up to 165 s
+    # without sending a command to Appium on a busy hosted simulator.
+    payload = {'capabilities':{'alwaysMatch':{**caps, 'appium:newCommandTimeout':240}}}
     try:
         return wd('/session',payload,timeout=380)['sessionId']
     except AgentStartupTimeout:

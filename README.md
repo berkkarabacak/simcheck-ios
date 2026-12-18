@@ -12,7 +12,7 @@ The generated iOS test host constrains the Capacitor view to UIKit's safe area o
 
 The hosted workflow downloads Appium's WebDriverAgent 17.3.1 simulator package for the runner architecture, checks its SHA-256 and launches it via the [preinstalled WDA option](https://appium.github.io/appium-xcuitest-driver/latest/guides/run-prebuilt-wda/). This avoids compiling a second Xcode project while the device is already running. Local runs retain the default XCUITest configuration. The foreground bundle must match the app before and after the interaction.
 
-The hosted simulator allows four minutes for a cold WebDriverAgent launch. Session creation retries once only when Appium explicitly rejects it because the preinstalled agent timed out. Network errors and failed UI checks propagate immediately. The workflow still has a 33-minute limit.
+The hosted simulator allows four minutes for a cold WebDriverAgent launch. Session creation retries once only when Appium explicitly rejects it because the preinstalled agent timed out. The Appium command idle timeout is 240 seconds so a 165-second simulator screenshot can complete before release. Network errors and failed UI checks propagate immediately. The workflow still has a 33-minute limit.
 
 The default target is the latest available iOS runtime on macOS 26. Select the iOS 18 option to exercise the older runtime on macOS 15. Select Intel to check the x86_64 build on either version. Run the portable tests with `python -B -m unittest test_simcheck`.
 
