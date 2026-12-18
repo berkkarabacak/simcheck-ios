@@ -196,9 +196,13 @@ def create():
 
 
 def wait_element(path, label, output, *, require_time_choice=False):
-    deadline = time.monotonic() + 65
+    # A cold WebView can spend longer than the entire polling interval
+    # producing its first (empty) tree. Start the interval on the first reply.
+    deadline = None
     while True:
         source = wd(path+'/source')
+        if deadline is None:
+            deadline = time.monotonic() + 65
         Path(output).write_text(source, encoding='utf-8')
         matches = []
         ready = not require_time_choice

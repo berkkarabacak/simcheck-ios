@@ -10,6 +10,25 @@ import simcheck as sc
 
 
 class Tests(unittest.TestCase):
+    def test_first_snapshot_latency_does_not_consume_poll_window(self):
+        now = [0]
+        def source(path):
+            if now[0] == 0:
+                now[0] += 123
+                return '<app/>'
+            return '<app><node visible="true" label="Continue"/></app>'
+        with tempfile.TemporaryDirectory() as folder, patch.object(sc,'wd',side_effect=source), \
+             patch.object(sc.time,'monotonic',side_effect=lambda:now[0]), patch.object(sc.time,'sleep'):
+            found = sc.wait_element('/session/demo','Continue',Path(folder)/'first.xml')
+            self.assertEqual(found.get('label'),'Continue')
+
+    def test_missing_control_still_fails_after_deadline(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(sc,'wd',return_value='<app/>') as wd, \
+             patch.object(sc.time,'monotonic',side_effect=[123,123,189]), patch.object(sc.time,'sleep'):
+            with self.assertRaisesRegex(RuntimeError,'Element timeout'):
+                sc.wait_element('/session/demo','Continue',Path(folder)/'first.xml')
+            self.assertEqual(wd.call_count,2)
+
     def test_wait_for_ready_control_in_same_tree_as_expected_label(self):
         def tree(enabled,visible,heading='Next'):
             return (f'<app><node visible="true" label="{heading}"/>'
