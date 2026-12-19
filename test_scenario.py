@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import json
 import tempfile
 import os
@@ -7,6 +8,8 @@ import unittest
 from unittest.mock import Mock,patch
 from test_visual_choice import screen
 import scenario
+from simcheck import LocalServer,Mirror
+import threading
 
 
 BID="org.example"
@@ -16,6 +19,33 @@ DIGEST=hashlib.sha256((TAG+"\nOpen").encode()).hexdigest()
 
 
 class Scenario(unittest.TestCase):
+    def test_lookup_is_off_by_default_and_never_forwards_destinations(self):
+        class Quiet(Mirror):
+            def log_message(self,*args): pass
+        with LocalServer(('127.0.0.1',0),Quiet) as srv:
+            srv.channel=Mock()
+            srv.channel.request.return_value=(200,'application/json',b'{}')
+            th=threading.Thread(target=srv.serve_forever,daemon=True)
+            th.start()
+            def post(path,body=b'{}'):
+                c=http.client.HTTPConnection('127.0.0.1',srv.server_port,timeout=5)
+                try:
+                    c.request('POST',path,body,{'Content-Type':'application/json','Cookie':'example'})
+                    return c.getresponse().status
+                finally:
+                    c.close()
+            try:
+                self.assertEqual(post('/search'),403)
+                srv.lookup='/search'
+                self.assertEqual(post('/other'),403)
+                self.assertEqual(post('/search?to=foo'),403)
+                self.assertEqual(post('/search',b'x'*8193),413)
+                self.assertEqual(post('/search'),200)
+                srv.channel.request.assert_called_once_with('/lookup',b'{}')
+            finally:
+                srv.shutdown()
+                th.join()
+
     def test_revalidate_control(self):
         for invalid in (FRAME.replace('x="20"','x="12"'),FRAME.replace('enabled="true"','enabled="false"'),
                         FRAME.replace('Open','Closed'),FRAME.replace('x="20"','x="350"'),

@@ -114,6 +114,22 @@ class LocalServer(http.server.ThreadingHTTPServer):
 
 
 class Mirror(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        # Optional, single read-only JSON query. The remote end selects a fixed
+        # fixture operation. It never receives a destination, cookies or headers.
+        lookup=getattr(self.server,'lookup',None)
+        n=self.headers.get('Content-Length','')
+        if not lookup or self.path!=lookup or self.headers.get_content_type()!='application/json':
+            return self.send_error(403)
+        if not n.isdigit() or not 0<int(n)<=8192:
+            return self.send_error(413)
+        status,_,body=self.server.channel.request('/lookup',self.rfile.read(int(n)))
+        self.send_response(status)
+        self.send_header('Content-Type','application/json')
+        self.send_header('Content-Length',str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         if not self.path.startswith('/') or self.path.startswith('//'):
             return self.send_error(400)
@@ -136,6 +152,10 @@ def prepare(channel):
         handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT/'example'))
     server = LocalServer(('127.0.0.1',19300), handler)
     server.channel = channel
+    if channel and cfg.get('scenario') is True and cfg.get('lookupPath'):
+        if not re.fullmatch(r'/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*',cfg['lookupPath']):
+            raise ValueError('Unexpected lookup path')
+        server.lookup=cfg['lookupPath']
     threading.Thread(target=server.serve_forever, daemon=True).start()
     config = cfg['config']
     if not re.fullmatch(r'[a-zA-Z][\w.-]+', config['appId']) or not cfg['path'].startswith('/'):
