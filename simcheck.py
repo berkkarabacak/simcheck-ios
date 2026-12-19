@@ -283,21 +283,25 @@ def exercise(cfg, device, bid, proc, launched, channel=None):
         mark('first screen')
         at = first_screen(path,cfg,device,bid)
         mark('interaction')
-        visual = channel is not None and cfg.get('visualChoice') is True
-        if visual:
-            import visual_choice
-            visual_choice.choose(channel,1,'first',wd,path,bid,require_app)
+        if channel is not None and cfg.get('scenario') is True:
+            import scenario
+            scenario.exercise(channel,wd,path,bid,require_app,sim,device)
         else:
-            pos = {axis:float(at.get(axis)) + float(at.get(size))/2 for axis,size in [('x','width'),('y','height')]}
-            wd(path+'/execute/sync',{'script':'mobile: tap','args':[pos]})
-        wait_element(path,cfg['expected'],'next.xml',
-                     require_time_choice=cfg.get('requireTimeChoice') is True)
-        require_app(path,bid)
-        time.sleep(.8)
-        sim('io',device,'screenshot','next.png')
-        if visual:
-            choice = visual_choice.choose(channel,2,'next',wd,path,bid,require_app)
-            visual_choice.verify_selection(channel,choice,wd,path,bid,require_app,sim,device)
+            visual = channel is not None and cfg.get('visualChoice') is True
+            if visual:
+                import visual_choice
+                visual_choice.choose(channel,1,'first',wd,path,bid,require_app)
+            else:
+                pos = {axis:float(at.get(axis)) + float(at.get(size))/2 for axis,size in [('x','width'),('y','height')]}
+                wd(path+'/execute/sync',{'script':'mobile: tap','args':[pos]})
+            wait_element(path,cfg['expected'],'next.xml',
+                         require_time_choice=cfg.get('requireTimeChoice') is True)
+            require_app(path,bid)
+            time.sleep(.8)
+            sim('io',device,'screenshot','next.png')
+            if visual:
+                choice = visual_choice.choose(channel,2,'next',wd,path,bid,require_app)
+                visual_choice.verify_selection(channel,choice,wd,path,bid,require_app,sim,device)
     finally:
         wd(path,method='DELETE')
     mark('maestro')
@@ -356,7 +360,7 @@ def main():
         if channel:
             files = {}
             for name in ['first.png','next.png','failure.png','first.xml','next.xml','maestro.xml',
-                         'build.log','boot.log','maestro.log','appium.log','private.log']:
+                         'scenario.json','build.log','boot.log','maestro.log','appium.log','private.log']:
                 f = Path(name)
                 if f.is_file():
                     raw = f.read_bytes()
