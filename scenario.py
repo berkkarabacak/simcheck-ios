@@ -12,6 +12,10 @@ MAX_TURNS = 12
 COMMAND = re.compile(r'([a-f0-9]{64}):(tap:[a-f0-9]{64}|swipe_up|swipe_down|wait|pass|fail|stop)')
 
 
+class StaleTarget(ValueError):
+    """The app completed a transition while the observation was being evaluated."""
+
+
 def viewport(xml, bundle):
     root = ET.fromstring(xml)
     app, = [n for n in root.iter('XCUIElementTypeApplication')
@@ -53,8 +57,13 @@ def apply(action, source, bundle, wd, path, foreground):
     if action.startswith('tap:'):
         digest = action.split(':')[1]
         rect = control(source,bundle,digest)
-        if control(current,bundle,digest) != rect:
-            raise ValueError('Stale control')
+        viewport(current,bundle)
+        try:
+            fresh = control(current,bundle,digest)
+        except ValueError as exc:
+            raise StaleTarget('Control no longer available') from exc
+        if fresh != rect:
+            raise StaleTarget('Control changed')
         x,y,w,h,_ = rect
         script, args = 'mobile: tap',dict(x=x+w/2,y=y+h/2)
     elif action in ('swipe_up','swipe_down'):
@@ -72,8 +81,38 @@ def apply(action, source, bundle, wd, path, foreground):
     time.sleep(1)
 
 
-def decide(channel, run, turn, source, png):
+def signature(source,bundle):
+    view,bounds=viewport(source,bundle)
+    return bounds,tuple((n.tag,*(n.get(k) for k in ('label','value','enabled','x','y','width','height')))
+                        for n in view.iter() if n.get('visible')=='true' and
+                        n.tag.endswith(('Button','Switch','StaticText','Link')))
+
+
+def stable_frame(wd,path,bundle,previous,await_change,capture,device,foreground):
+    # A successful tap can return before a slow WebView begins rendering.
+    before=signature(previous,bundle)
+    start=time.monotonic()
+    last=None
+    for _ in range(30):
+        source=wd(path+'/source')
+        now=signature(source,bundle)
+        if now==last and (not await_change or now!=before or time.monotonic()-start>=18):
+            foreground(path,bundle)
+            capture('io',device,'screenshot','next.png')
+            after=wd(path+'/source')
+            if signature(after,bundle)==now:
+                return after.encode('utf-8'),Path('next.png').read_bytes()
+        if time.monotonic()-start>60:
+            break
+        last=now
+        time.sleep(1)
+    raise TimeoutError('No stable screen')
+
+
+def decide(channel, run, turn, source, png, skipped=False):
     payload = dict(run=run,turn=turn,xml=source,png=base64.b64encode(png).decode())
+    if skipped:
+        payload['skipped']=True
     if channel.request('/observe',json.dumps(payload).encode())[0]!=201:
         raise RuntimeError('Observation rejected')
     deadline = time.monotonic()+200
@@ -94,6 +133,8 @@ def exercise(channel, wd, path, bundle, foreground, capture, device):
     run = os.environ['GITHUB_RUN_ID']
     log = dict(run=run,steps=[])
     deadline = time.monotonic()+900
+    skipped=False
+    action=''
     for turn in range(1,MAX_TURNS+1):
         if time.monotonic() >= deadline:
             raise TimeoutError('Scenario deadline exceeded')
@@ -104,14 +145,13 @@ def exercise(channel, wd, path, bundle, foreground, capture, device):
             Path('next.xml').write_bytes(xml)
             Path('next.png').write_bytes(png)
         else:
-            xml = wd(path+'/source').encode('utf-8')
+            xml,png = stable_frame(wd,path,bundle,source,action.startswith('tap:') and not skipped,
+                                   capture,device,foreground)
             Path('next.xml').write_bytes(xml)
-            capture('io',device,'screenshot','next.png')
-            png = Path('next.png').read_bytes()
         source = xml.decode('utf-8')
         viewport(source,bundle)
         foreground(path,bundle)
-        binding,action = decide(channel,run,turn,source,png)
+        binding,action = decide(channel,run,turn,source,png,skipped)
         if log.setdefault('binding',binding)!=binding:
             raise ValueError('Scenario changed')
         log['steps'].append(dict(xml=hashlib.sha256(xml).hexdigest(),
@@ -121,4 +161,11 @@ def exercise(channel, wd, path, bundle, foreground, capture, device):
             return
         if action in ('fail','stop') or turn==MAX_TURNS:
             raise RuntimeError('Scenario stopped')
-        apply(action,source,bundle,wd,path,foreground)
+        skipped=False
+        try:
+            apply(action,source,bundle,wd,path,foreground)
+        except StaleTarget:
+            # No tap took place. Preserve its requested digest, then re-observe.
+            log['steps'][-1]['action']='skipped:'+action.split(':')[1]
+            Path('scenario.json').write_text(json.dumps(log),encoding='utf-8')
+            skipped=True
