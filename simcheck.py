@@ -263,7 +263,7 @@ def launch(device,bid):
         return False
 
 
-def exercise(cfg, device, bid, proc, launched):
+def exercise(cfg, device, bid, proc, launched, channel=None):
     mark('driver')
     wait_ready(proc)
     caps = {'platformName':'iOS','appium:automationName':'XCUITest','appium:udid':device,
@@ -283,13 +283,21 @@ def exercise(cfg, device, bid, proc, launched):
         mark('first screen')
         at = first_screen(path,cfg,device,bid)
         mark('interaction')
-        pos = {axis:float(at.get(axis)) + float(at.get(size))/2 for axis,size in [('x','width'),('y','height')]}
-        wd(path+'/execute/sync',{'script':'mobile: tap','args':[pos]})
+        visual = channel is not None and cfg.get('visualChoice') is True
+        if visual:
+            import visual_choice
+            visual_choice.choose(channel,1,'first',wd,path,bid,require_app)
+        else:
+            pos = {axis:float(at.get(axis)) + float(at.get(size))/2 for axis,size in [('x','width'),('y','height')]}
+            wd(path+'/execute/sync',{'script':'mobile: tap','args':[pos]})
         wait_element(path,cfg['expected'],'next.xml',
                      require_time_choice=cfg.get('requireTimeChoice') is True)
         require_app(path,bid)
         time.sleep(.8)
         sim('io',device,'screenshot','next.png')
+        if visual:
+            choice = visual_choice.choose(channel,2,'next',wd,path,bid,require_app)
+            visual_choice.verify_selection(channel,choice,wd,path,bid,require_app,sim,device)
     finally:
         wd(path,method='DELETE')
     mark('maestro')
@@ -326,7 +334,7 @@ def main():
         mark('install')
         sim('install',device,str(app))
         launched=launch(device,bid)
-        exercise(cfg,device,bid,proc,launched)
+        exercise(cfg,device,bid,proc,launched,channel)
         mark('verified')
         ok = True
     except Exception as error:

@@ -20,6 +20,7 @@ For a private compatibility test, uncheck the example and supply a short-lived m
 
 - GET /input returns JSON with config (Capacitor appId and appName), files (simple asset filenames mapped to base64), path (an initial route), label (starting text), button (target label) and expected (result text).
 - Set the optional `requireTimeChoice` boolean for a time picker that loads asynchronously. The result tree must contain both the expected label and a visible, enabled switch whose label ends with a 24-hour time (HH:MM). The example does not require this check.
+- With `visualChoice` enabled on an authenticated test, the runner sends two decision frames and one verification frame to the test endpoint via `POST /observe`. Each contains the run ID, turn number, XML and base64 PNG. For turns 1 and 2, `GET /decision/{run}/{turn}` returns 204 while pending and 200 with the SHA-256 hex digest of an eligible switch label when ready. The integration can select a visible option followed by a time. Coordinates come from the foreground application and must match a fresh snapshot. The test checks the selected state before running Maestro. No general desktop input or executable commands are accepted.
 - GET /site plus a relative path serves the isolated example website to the simulator's loopback origin. Only GET is forwarded.
 - POST /result receives JSON containing run, ok, events and files (base64 evidence) and returns 201. The private endpoint controls evidence retention. Logs and screenshots can contain sensitive application data.
 
