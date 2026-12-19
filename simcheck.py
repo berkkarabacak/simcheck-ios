@@ -91,6 +91,18 @@ class Channel:
             self.ctx.load_cert_chain(identity)
 
     def request(self, path, body=None):
+        # Retry only reads and an identical, numbered observation. Never rerun
+        # device commands, queries or final submissions on a lost connection.
+        attempts = 3 if body is None or path == "/observe" else 1
+        for i in range(attempts):
+            try:
+                return self._request(path, body)
+            except (TimeoutError, ConnectionError, http.client.IncompleteRead):
+                if i+1 == attempts:
+                    raise
+                time.sleep(i+1)
+
+    def _request(self, path, body):
         conn = http.client.HTTPSConnection(self.host, self.port, context=self.ctx, timeout=25)
         try:
             conn.request('GET' if body is None else 'POST', path, body)

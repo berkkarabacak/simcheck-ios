@@ -10,6 +10,30 @@ import simcheck as sc
 
 
 class Tests(unittest.TestCase):
+    @patch.object(sc.time, "sleep")
+    def test_transfer_retries_are_bounded_and_preserve_the_payload(self, sleep):
+        client = object.__new__(sc.Channel)
+        ok = (201, "text/plain", b"")
+        client._request = Mock(side_effect=[TimeoutError(), ConnectionResetError(), ok])
+        self.assertEqual(client.request("/observe", b"same frame"), ok)
+        self.assertEqual([c.args for c in client._request.call_args_list], [("/observe", b"same frame")]*3)
+        self.assertEqual(sleep.call_count, 2)
+        client._request = Mock(side_effect=TimeoutError())
+        with self.assertRaises(TimeoutError):
+            client.request("/decision/123456/1")
+        self.assertEqual(client._request.call_count, 3)
+
+    def test_no_retry_of_submissions_or_rejected_requests(self):
+        client = object.__new__(sc.Channel)
+        for path in ("/result", "/lookup"):
+            client._request = Mock(side_effect=TimeoutError())
+            with self.assertRaises(TimeoutError):
+                client.request(path, b"data")
+            self.assertEqual(client._request.call_count, 1)
+        client._request = Mock(return_value=(400, "text/plain", b""))
+        self.assertEqual(client.request("/observe", b"bad payload")[0], 400)
+        self.assertEqual(client._request.call_count, 1)
+
     def test_first_snapshot_latency_does_not_consume_poll_window(self):
         now = [0]
         def source(path):
