@@ -41,6 +41,9 @@ def call(*args, timeout=120):
                           timeout=timeout, check=True).stdout
 
 
+COMMAND_IDLE_SECONDS = 600
+
+
 class AgentStartupTimeout(Exception):
     """The server rejected session creation before returning a session ID."""
 
@@ -62,9 +65,9 @@ def wd(path, body=None, method=None, timeout=165):
 
 
 def new_session(caps):
-    # simctl screenshot uses a separate process and may spend up to 165 s
-    # without sending a command to Appium on a busy hosted simulator.
-    payload = {'capabilities':{'alwaysMatch':{**caps, 'appium:newCommandTimeout':240}}}
+    # No command reaches Appium while a scenario waits for its next decision, or
+    # during a simctl screenshot of up to 165 s on a busy hosted simulator.
+    payload = {'capabilities':{'alwaysMatch':{**caps, 'appium:newCommandTimeout':COMMAND_IDLE_SECONDS}}}
     try:
         return wd('/session',payload,timeout=380)['sessionId']
     except AgentStartupTimeout:

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock,patch
 from test_visual_choice import screen
 import scenario
-from simcheck import LocalServer,Mirror
+from simcheck import COMMAND_IDLE_SECONDS,LocalServer,Mirror
 import threading
 
 
@@ -64,6 +64,28 @@ class Scenario(unittest.TestCase):
         self.assertEqual(cmd['script'],'mobile: dragFromToForDuration')
         for command in ('mobile: tap','tap:123','pass;send','type:hello','tap:0,0'):
             self.assertIsNone(scenario.COMMAND.fullmatch('a'*64+':'+command))
+
+    def wait_for_decision(self,answer_after):
+        # A fake clock: every pending reply is followed by the driver's own sleep.
+        clock=[1000.0]
+        def request(path,body=None):
+            if body is not None:
+                return 201,None,b''
+            if clock[0]-1000>=answer_after:
+                return 200,None,b'a'*64+b':pass'
+            return 204,None,b''
+        with patch('scenario.time.monotonic',side_effect=lambda:clock[0]), \
+                patch('scenario.time.sleep',side_effect=lambda s:clock.__setitem__(0,clock[0]+s)):
+            return scenario.decide(Mock(request=request),'55555',1,FRAME,b'png')
+
+    def test_slow_decision_is_accepted_and_wait_is_bounded(self):
+        self.assertEqual(self.wait_for_decision(400),('a'*64,'pass'))
+        with self.assertRaises(TimeoutError):
+            self.wait_for_decision(430)
+
+    def test_driver_session_outlives_the_longest_decision(self):
+        # Leave room for repeated 25 s transfers before and after the wait.
+        self.assertGreaterEqual(COMMAND_IDLE_SECONDS,scenario.DECISION_SECONDS+150)
 
     @patch('scenario.time.sleep')
     def test_end_to_end(self,_):

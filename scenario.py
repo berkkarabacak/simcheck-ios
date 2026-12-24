@@ -9,6 +9,10 @@ import time
 import xml.etree.ElementTree as ET
 
 MAX_TURNS = 12
+# The operator's model can need several minutes on a busy server. The Appium command
+# timeout in simcheck.py must stay longer, because no command is sent while waiting.
+DECISION_SECONDS = 420
+SCENARIO_SECONDS = 1200
 COMMAND = re.compile(r'([a-f0-9]{64}):(tap:[a-f0-9]{64}|swipe_up|swipe_down|wait|pass|fail|stop)')
 
 
@@ -115,7 +119,7 @@ def decide(channel, run, turn, source, png, skipped=False):
         payload['skipped']=True
     if channel.request('/observe',json.dumps(payload).encode())[0]!=201:
         raise RuntimeError('Observation rejected')
-    deadline = time.monotonic()+200
+    deadline = time.monotonic()+DECISION_SECONDS
     while time.monotonic()<deadline:
         status,_,reply = channel.request('/decision/'+run+'/'+str(turn))
         if status==200:
@@ -132,7 +136,7 @@ def decide(channel, run, turn, source, png, skipped=False):
 def exercise(channel, wd, path, bundle, foreground, capture, device):
     run = os.environ['GITHUB_RUN_ID']
     log = dict(run=run,steps=[])
-    deadline = time.monotonic()+900
+    deadline = time.monotonic()+SCENARIO_SECONDS
     skipped=False
     action=''
     for turn in range(1,MAX_TURNS+1):
