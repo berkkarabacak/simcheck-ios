@@ -86,6 +86,24 @@ class Tests(unittest.TestCase):
                 finally:
                     self.assertEqual(wd.call_count,expected)
 
+    def test_slow_rejection_still_reaches_the_retry(self):
+        # On a slow Mac the rejection arrived a little after 380 seconds.
+        replies = [sc.urllib.error.HTTPError(sc.DRIVER+'/session',500,'server error',{},
+            io.BytesIO(b'Failed to start the preinstalled WebDriverAgent in 240000 ms')),
+            io.BytesIO(b'{"value":{"sessionId":"abc"}}')]
+        def server(_,timeout):
+            if timeout < 450:
+                raise TimeoutError()
+            reply = replies.pop(0)
+            if isinstance(reply,Exception):
+                raise reply
+            return reply
+        with patch.object(sc.urllib.request,'urlopen',side_effect=server), patch.object(sc.time,'sleep'), \
+             patch.object(sc.sys,'stderr',io.StringIO()):
+            self.assertEqual(sc.new_session({'appium:usePreinstalledWDA':True}),'abc')
+        self.assertEqual(replies,[])
+        self.assertGreaterEqual(sc.SESSION_SECONDS,sc.AGENT_LAUNCH_SECONDS+300)
+
     def test_no_before_image_while_button_is_loading(self):
         cfg={'label':'Shop','button':'Add'}
         with patch.object(sc,'wait_element',side_effect=[object(),TimeoutError()]), patch.object(sc,'sim') as sim:

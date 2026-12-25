@@ -42,6 +42,10 @@ def call(*args, timeout=120):
 
 
 COMMAND_IDLE_SECONDS = 600
+# Appium prepares the simulator for several minutes on a slow Mac before the agent's own
+# launch limit starts. Wait for its explicit rejection, otherwise the retry never runs.
+AGENT_LAUNCH_SECONDS = 240
+SESSION_SECONDS = 600
 
 
 class AgentStartupTimeout(Exception):
@@ -69,7 +73,7 @@ def new_session(caps):
     # during a simctl screenshot of up to 165 s on a busy hosted simulator.
     payload = {'capabilities':{'alwaysMatch':{**caps, 'appium:newCommandTimeout':COMMAND_IDLE_SECONDS}}}
     try:
-        return wd('/session',payload,timeout=380)['sessionId']
+        return wd('/session',payload,timeout=SESSION_SECONDS)['sessionId']
     except AgentStartupTimeout:
         # Only repeat an explicitly rejected cold start. A network timeout
         # could leave a running session, so it must propagate to the caller.
@@ -77,7 +81,7 @@ def new_session(caps):
             raise
         print('Retrying preinstalled WebDriverAgent startup once',file=sys.stderr)
         time.sleep(5)
-        return wd('/session',payload,timeout=380)['sessionId']
+        return wd('/session',payload,timeout=SESSION_SECONDS)['sessionId']
 
 
 class Channel:
@@ -311,7 +315,7 @@ def exercise(cfg, device, bid, proc, launched, channel=None):
     if os.getenv('RUNNER_ENVIRONMENT')=='github-hosted':
         caps['appium:isHeadless']=True
         caps['appium:usePreinstalledWDA']=True
-        caps['appium:wdaLaunchTimeout']=240000
+        caps['appium:wdaLaunchTimeout']=AGENT_LAUNCH_SECONDS*1000
         caps['appium:prebuiltWDAPath']=os.environ['SIMCHECK_WDA']
     path = '/session/'+new_session(caps)
     try:
