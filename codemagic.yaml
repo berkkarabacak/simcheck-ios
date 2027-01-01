@@ -1,0 +1,49 @@
+# The same check as .github/workflows/simulator.yml, on Codemagic's free Mac.
+# Without "triggering" it starts only by hand or through the API. It tests the
+# bundled example and gets no secret.
+workflows:
+  simulator:
+    name: Simulator check (example)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: "26.3"
+      node: "24"
+      java: 17
+      vars:
+        SIMCHECK_EXAMPLE: "1"
+        # Use the installed test agent and no simulator window, as on GitHub.
+        RUNNER_ENVIRONMENT: github-hosted
+        MAESTRO_CLI_NO_ANALYTICS: "true"
+        MAESTRO_CLI_NO_ANALYTICS_ENABLED: "true"
+        CAPACITOR_TELEMETRY_DISABLED: "1"
+    scripts:
+      - name: Prepare simulator toolchain
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes available
+          java -version
+          python3 --version
+          npm install --global appium@4.1.0 --no-audit --no-fund
+          appium driver install xcuitest@13.10.1
+          tools="$HOME/simcheck-tools"
+          mkdir "$tools"
+          cd "$tools"
+          test "$(uname -m)" = arm64
+          curl -fsSL --retry 3 "https://github.com/appium/appium-ios/releases/download/appium-webdriveragent%4017.3.1/WebDriverAgentRunner-Build-Sim-arm64.zip" -o wda.zip
+          echo '36acead63c9022f04e4052f7a9bbd04629455400cc3eeedc4dc7f0c71b503e7f  wda.zip' | shasum -a 256 -c -
+          unzip -q wda.zip -d wda
+          test -d wda/WebDriverAgentRunner-Runner.app
+          curl -fsSL --retry 3 https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip -o maestro.zip
+          echo '8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  maestro.zip' | shasum -a 256 -c -
+          unzip -q maestro.zip
+          chmod +x maestro/bin/maestro
+          echo "SIMCHECK_WDA=$tools/wda/WebDriverAgentRunner-Runner.app" >> "$CM_ENV"
+      - name: Exercise Capacitor shell, Appium and Maestro
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          export PATH="$HOME/simcheck-tools/maestro/bin:$PATH"
+          python3 simcheck.py
